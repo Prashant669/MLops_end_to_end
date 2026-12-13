@@ -14,24 +14,30 @@ horizons:
     min_days: 0
     max_days: 90
     min_expected_return_pct: 5     # hide suggestions whose median expected return is below this
-    top_n: 10                      # how many suggestions to show
+    top_n: 5                       # how many suggestions to show by default (5, 10, 20 or 50 in the app)
     review: daily
   short_term:
     label: "Short term (3 to 12 months)"
     min_days: 91
     max_days: 365
     min_expected_return_pct: 10
-    top_n: 10
+    top_n: 5
     review: weekly
   long_term:
     label: "Long term (over 1 year)"
     min_days: 366
     max_days: null                 # no upper limit
     min_expected_return_pct: 12    # per year
-    top_n: 10
+    top_n: 5
     review: monthly
 
+# How the list is ordered by default. You can switch it in the app.
+#   probability: highest chance the prediction comes true first
+#   expected_return: highest middle expected return first
+default_sort: probability
+
 # Quality bar a suggestion must pass before you see it.
+# Searching for a stock by name always shows its score card, even if it fails these.
 suggestion_filters:
   min_probability: 0.55            # chance of beating the index; below this, not shown
   min_avg_daily_value_cr: 5        # skip thinly traded stocks (rupees crore per day)

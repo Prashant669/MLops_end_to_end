@@ -32,6 +32,11 @@ class Review(str, Enum):
     monthly = "monthly"
 
 
+class SortBy(str, Enum):
+    probability = "probability"
+    expected_return = "expected_return"
+
+
 class Investor(Strict):
     country: str = Field(min_length=2, max_length=2)
     base_currency: str = Field(min_length=3, max_length=3)
@@ -108,6 +113,7 @@ class DataBudget(Strict):
 class Settings(Strict):
     investor: Investor
     horizons: Horizons
+    default_sort: SortBy
     suggestion_filters: SuggestionFilters
     markets: Markets
     data_source: DataSource
@@ -139,7 +145,8 @@ def load_settings(path: str | Path = DEFAULT_PATH) -> Settings:
 
 def summary(s: Settings) -> str:
     f = s.suggestion_filters
-    lines = ["Suggestion-only mode: no capital, no orders.", "Time windows:"]
+    order = "highest probability" if s.default_sort is SortBy.probability else "highest expected return"
+    lines = ["Suggestion-only mode: no capital, no orders.", f"Default order: {order} first", "Time windows:"]
     for h in s.horizons.ordered():
         lines.append(
             f"  {h.label:<30} top {h.top_n}, expected return >= {h.min_expected_return_pct:g}%, "

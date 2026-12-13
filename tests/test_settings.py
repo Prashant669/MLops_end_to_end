@@ -16,7 +16,8 @@ def write(tmp_path: Path, change) -> Path:
 
 def test_default_file_is_valid():
     s = load_settings()
-    assert s.horizons.short_term.top_n == 10
+    assert s.horizons.short_term.top_n == 5
+    assert s.default_sort.value == "probability"
 
 
 def test_no_capital_or_order_settings():
@@ -70,3 +71,9 @@ def test_cli_reports_ok_and_failure(tmp_path, capsys):
     bad = write(tmp_path, lambda d: d["horizons"]["very_short"].update(min_expected_return_pct=-5))
     assert main([str(bad)]) == 1
     assert "min_expected_return_pct" in capsys.readouterr().err
+
+
+def test_unknown_sort_rejected(tmp_path):
+    p = write(tmp_path, lambda d: d.update(default_sort="random"))
+    with pytest.raises(ValueError, match="default_sort"):
+        load_settings(p)
