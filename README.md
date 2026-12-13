@@ -1,19 +1,77 @@
 # MLops_end_to_end
 
-Personal, grounded stock suggestion app (Indian and US stocks, mutual funds, IPOs).
-Built one small step at a time; see the design doc for the full plan.
+Personal, grounded suggestion app for Indian stocks (NSE) and mutual funds (AMFI).
+For each stock it shows, per time window, the expected return after costs and tax
+(with a low/typical/high range), the chance the call is right, and the evidence
+behind it. It only suggests: no capital input, no orders.
 
-## Step 1: settings
+Every number comes from data files saved on disk (with a sha256 fingerprint) and from
+models checked by a walk-forward backtest. The optional AI explanation may only use
+numbers from that evidence and must cite it as [E1], [E2]...; anything else is
+rejected and a plain template is used instead.
 
-`config/settings.yaml` holds your choices: the three time windows
-(very short 0-3 months, short term 3-12 months, long term over 1 year), how many
-suggestions to show and the minimum expected return and probability for each,
-markets, data source and data budget. The app only suggests: no capital, no orders.
+## Time windows
 
-Check the file after editing it:
+| Window | Holding period | Model target |
+|---|---|---|
+| Very short | 0-3 months | 40 trading days |
+| Short term | 3-12 months | 180 trading days |
+| Long term | over 1 year | 252 trading days (taxed as long term) |
+
+Settings live in `config/settings.yaml` (top N, default sort, minimum probability
+and return per window, markets). Check them with `trading check-settings`.
+
+## Setup
 
 ```
-pip install -e ".[dev]"
-python -m trading.settings     # prints "Settings OK" and a summary, or lists every problem
-pytest
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,llm]"
+```
+
+## Try it first with demo data (no internet needed)
+
+```
+trading demo          # builds 5 years of synthetic data, trains, makes suggestions
+trading dashboard     # opens the screen in your browser
+```
+
+Demo data is fake and the dashboard shows a banner saying so.
+
+## Real use
+
+```
+trading backfill --start 2019-01-01   # downloads NSE + AMFI history (takes a while)
+trading train                          # trains the 3 models, writes backtest reports
+trading daily                          # after 7 PM IST: fetch today, suggest, explain
+trading dashboard
+```
+
+- Run `trading daily` each weekday evening (cron on Mac/Linux:
+  `30 19 * * 1-5 cd /path/to/repo && .venv/bin/trading daily`).
+- Re-run `trading train` once a month.
+- `trading health` lists missing days, quarantined rows and file fingerprints.
+- Data goes to `data/` (ignored by git). Set `TRADING_DATA_DIR` to put it elsewhere.
+
+## AI explanations (optional)
+
+Without credentials the app uses a template. To use Claude: `ant auth login`
+(or set `ANTHROPIC_API_KEY`). Set `TRADING_NO_LLM=1` to switch it off.
+
+## Things to check
+
+- Brokerage, STT and stamp duty constants in `src/trading/costs.py` follow
+  Zerodha delivery charges; compare them with one of your contract notes.
+- Tax rates (STCG 20%, LTCG 12.5%) are in the same file.
+- Backtest results are in `data/reports/backtest_<window>.json`; the dashboard shows
+  them next to the live scorecard of past suggestions.
+
+## Not built yet
+
+Ranking your own picks, the IPO model, and US stocks (design doc steps 24-26).
+
+## Tests
+
+```
+pytest -m "not slow"   # fast tests
+pytest                  # includes the 2 minute end-to-end demo run
 ```
