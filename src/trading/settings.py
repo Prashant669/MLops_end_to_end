@@ -1,5 +1,9 @@
 """Load and check the personal settings file (config/settings.yaml).
 
+The app is suggestion-only: no capital, no orders. These settings decide
+which time windows to score, how many suggestions to show, and the minimum
+quality a suggestion needs.
+
 Input:  a YAML file you edit by hand.
 Output: a validated Settings object that every later step reads,
         or a clear error listing each value that is wrong.
@@ -15,6 +19,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "settings.yaml"
+HORIZON_NAMES = ("very_short", "short_term", "long_term")
 
 
 class Strict(BaseModel):
@@ -27,27 +32,17 @@ class Review(str, Enum):
     monthly = "monthly"
 
 
-class Mode(str, Enum):
-    paper = "paper"
-    live = "live"
-
-
-class OrderPlacement(str, Enum):
-    manual = "manual"
-    api = "api"
-
-
 class Investor(Strict):
     country: str = Field(min_length=2, max_length=2)
     base_currency: str = Field(min_length=3, max_length=3)
-    total_capital: float = Field(gt=0)
 
 
 class Horizon(Strict):
     label: str
     min_days: int = Field(ge=0)
     max_days: int | None = Field(default=None, gt=0)
-    capital_share_pct: float = Field(ge=0, le=100)
+    min_expected_return_pct: float = Field(ge=0)
+    top_n: int = Field(ge=1, le=100)
     review: Review
 
     @model_validator(mode="after")
@@ -63,10 +58,7 @@ class Horizons(Strict):
     long_term: Horizon
 
     @model_validator(mode="after")
-    def _shares_and_ranges(self) -> "Horizons":
-        total = sum(h.capital_share_pct for h in self.ordered())
-        if abs(total - 100) > 1e-6:
-            raise ValueError(f"capital_share_pct must add up to 100, got {total:g}")
+    def _ranges_follow_each_other(self) -> "Horizons":
         ordered = self.ordered()
         for earlier, later in zip(ordered, ordered[1:]):
             if earlier.max_days is None or later.min_days != earlier.max_days + 1:
@@ -80,32 +72,22 @@ class Horizons(Strict):
         return self
 
     def ordered(self) -> list[Horizon]:
-        return [self.very_short, self.short_term, self.long_term]
+        return [getattr(self, n) for n in HORIZON_NAMES]
 
     def for_days(self, days: int) -> str:
-        """Name of the horizon a holding period of `days` belongs to."""
-        for name in ("very_short", "short_term", "long_term"):
+        """Name of the time window a holding period of `days` belongs to."""
+        for name in HORIZON_NAMES:
             h: Horizon = getattr(self, name)
             if days >= h.min_days and (h.max_days is None or days <= h.max_days):
                 return name
         raise ValueError(f"no horizon covers {days} days")
 
 
-class RiskLimits(Strict):
-    max_single_stock_pct: float = Field(gt=0, le=100)
-    max_sector_pct: float = Field(gt=0, le=100)
-    max_smallcap_and_ipo_pct: float = Field(ge=0, le=100)
-    drawdown_brake_pct: float = Field(gt=0, le=100)
-    stop_loss_atr_multiple: float = Field(gt=0)
-    min_avg_daily_value_cr: float = Field(ge=0)
-    max_pct_of_daily_volume: float = Field(gt=0, le=100)
+class SuggestionFilters(Strict):
     min_probability: float = Field(ge=0.5, le=1)
-
-    @model_validator(mode="after")
-    def _stock_within_sector(self) -> "RiskLimits":
-        if self.max_single_stock_pct > self.max_sector_pct:
-            raise ValueError("max_single_stock_pct cannot exceed max_sector_pct")
-        return self
+    min_avg_daily_value_cr: float = Field(ge=0)
+    stop_loss_atr_multiple: float = Field(gt=0)
+    returns_after_costs_and_tax: bool
 
 
 class Markets(Strict):
@@ -115,9 +97,8 @@ class Markets(Strict):
     us_stocks: bool
 
 
-class Broker(Strict):
-    name: str
-    order_placement: OrderPlacement
+class DataSource(Strict):
+    broker: str
 
 
 class DataBudget(Strict):
@@ -127,27 +108,16 @@ class DataBudget(Strict):
 class Settings(Strict):
     investor: Investor
     horizons: Horizons
-    risk_limits: RiskLimits
+    suggestion_filters: SuggestionFilters
     markets: Markets
-    broker: Broker
+    data_source: DataSource
     data_budget: DataBudget
-    mode: Mode
 
     @model_validator(mode="after")
-    def _safe_defaults(self) -> "Settings":
+    def _at_least_one_market(self) -> "Settings":
         if not any(self.markets.model_dump().values()):
             raise ValueError("turn on at least one market")
-        if self.mode is Mode.live and self.broker.order_placement is OrderPlacement.api:
-            raise ValueError(
-                "live mode with api order placement is not allowed yet; "
-                "place orders manually until automation is approved"
-            )
         return self
-
-    def capital_for(self, horizon: str) -> float:
-        """Rupees available to one horizon sleeve."""
-        h: Horizon = getattr(self.horizons, horizon)
-        return self.investor.total_capital * h.capital_share_pct / 100
 
 
 def load_settings(path: str | Path = DEFAULT_PATH) -> Settings:
@@ -168,20 +138,21 @@ def load_settings(path: str | Path = DEFAULT_PATH) -> Settings:
 
 
 def summary(s: Settings) -> str:
-    lines = [
-        f"Mode: {s.mode.value}   Broker: {s.broker.name} ({s.broker.order_placement.value} orders)",
-        f"Capital: {s.investor.total_capital:,.0f} {s.investor.base_currency}",
-        "Horizons:",
-    ]
-    for name in ("very_short", "short_term", "long_term"):
-        h: Horizon = getattr(s.horizons, name)
+    f = s.suggestion_filters
+    lines = ["Suggestion-only mode: no capital, no orders.", "Time windows:"]
+    for h in s.horizons.ordered():
         lines.append(
-            f"  {h.label:<30} {h.capital_share_pct:>5g}%  "
-            f"= {s.capital_for(name):>12,.0f} {s.investor.base_currency}, reviewed {h.review.value}"
+            f"  {h.label:<30} top {h.top_n}, expected return >= {h.min_expected_return_pct:g}%, "
+            f"refreshed {h.review.value}"
         )
+    lines.append(
+        f"Shown only if: probability >= {f.min_probability:.0%}, "
+        f"daily traded value >= {f.min_avg_daily_value_cr:g} crore"
+        + (", returns after costs and tax" if f.returns_after_costs_and_tax else "")
+    )
     on = [k for k, v in s.markets.model_dump().items() if v]
     lines.append(f"Markets on: {', '.join(on)}")
-    lines.append(f"Data budget: {s.data_budget.monthly_limit_inr:,.0f} INR/month")
+    lines.append(f"Price data from: {s.data_source.broker}; budget {s.data_budget.monthly_limit_inr:,.0f} INR/month")
     return "\n".join(lines)
 
 

@@ -1,55 +1,51 @@
-# Your personal settings for the investment recommendation app.
+# Your personal settings for the stock suggestion app.
+# The app only suggests: it never asks for money and never places orders.
 # Edit the values here; run `python -m trading.settings` to check them.
-# Every later step reads this file, so nothing is hard-coded elsewhere.
 
 investor:
-  country: IN               # where you live and pay tax
+  country: IN               # where you live and pay tax (used for cost and tax maths)
   base_currency: INR
-  total_capital: 100000     # rupees you plan to put to work (start small)
 
-# Three holding horizons. Capital shares must add up to 100.
+# Three time windows. For each one the app lists the stocks with the best
+# expected return in that window, with a probability and a low-high range.
 horizons:
   very_short:
     label: "Very short (0 to 3 months)"
     min_days: 0
     max_days: 90
-    capital_share_pct: 15
+    min_expected_return_pct: 5     # hide suggestions whose median expected return is below this
+    top_n: 10                      # how many suggestions to show
     review: daily
   short_term:
     label: "Short term (3 to 12 months)"
     min_days: 91
     max_days: 365
-    capital_share_pct: 25
+    min_expected_return_pct: 10
+    top_n: 10
     review: weekly
   long_term:
     label: "Long term (over 1 year)"
     min_days: 366
-    max_days: null          # no upper limit
-    capital_share_pct: 60
+    max_days: null                 # no upper limit
+    min_expected_return_pct: 12    # per year
+    top_n: 10
     review: monthly
 
-# Hard limits. A recommendation that breaks one is dropped.
-risk_limits:
-  max_single_stock_pct: 5
-  max_sector_pct: 20
-  max_smallcap_and_ipo_pct: 15
-  drawdown_brake_pct: 10        # pause new buys at this fall from peak
-  stop_loss_atr_multiple: 2.0
-  min_avg_daily_value_cr: 5     # liquidity filter, in rupees crore
-  max_pct_of_daily_volume: 1
-  min_probability: 0.55         # calls below this confidence are not shown
+# Quality bar a suggestion must pass before you see it.
+suggestion_filters:
+  min_probability: 0.55            # chance of beating the index; below this, not shown
+  min_avg_daily_value_cr: 5        # skip thinly traded stocks (rupees crore per day)
+  stop_loss_atr_multiple: 2.0      # used to show a suggested exit level with each idea
+  returns_after_costs_and_tax: true
 
 markets:
   india_stocks: true
   mutual_funds: true
-  ipos: false               # turned on in Phase 4
-  us_stocks: false          # turned on in Phase 4
+  ipos: false               # turned on later
+  us_stocks: false          # turned on later
 
-broker:
-  name: zerodha
-  order_placement: manual   # manual | api (api needs static IP and daily 2FA)
+data_source:
+  broker: zerodha           # used only to read price data, never to place orders
 
 data_budget:
   monthly_limit_inr: 1500
-
-mode: paper                 # paper | live. Stays paper until the Phase 3 gate passes.

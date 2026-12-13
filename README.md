@@ -1,13 +1,14 @@
 # MLops_end_to_end
 
-Personal, grounded investment recommendation app (Indian and US stocks, mutual funds, IPOs).
+Personal, grounded stock suggestion app (Indian and US stocks, mutual funds, IPOs).
 Built one small step at a time; see the design doc for the full plan.
 
 ## Step 1: settings
 
-`config/settings.yaml` holds your choices: capital, the three holding horizons
-(very short 0-3 months, short term 3-12 months, long term over 1 year) and their
-capital shares, risk limits, markets, broker and data budget.
+`config/settings.yaml` holds your choices: the three time windows
+(very short 0-3 months, short term 3-12 months, long term over 1 year), how many
+suggestions to show and the minimum expected return and probability for each,
+markets, data source and data budget. The app only suggests: no capital, no orders.
 
 Check the file after editing it:
 
