@@ -13,13 +13,10 @@ def has_suggestions(d: Path) -> bool:
 
 
 def dashboard_dir() -> Path:
-    """Folder the dashboard reads: TRADING_DATA_DIR if set, else real data, else the demo data."""
+    """Folder the dashboard reads: TRADING_DATA_DIR if set, else the real data folder. Never demo data."""
     if os.environ.get("TRADING_DATA_DIR"):
         return Path(os.environ["TRADING_DATA_DIR"]).expanduser().resolve()
-    real, demo = ROOT / "data", ROOT / "data" / "demo"
-    if not has_suggestions(real) and has_suggestions(demo):
-        return demo
-    return real
+    return (ROOT / "data").resolve()
 
 
 def data_dir() -> Path:

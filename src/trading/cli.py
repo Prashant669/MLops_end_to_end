@@ -46,14 +46,14 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["TRADING_DATA_DIR"] = str(paths.ROOT / "data" / "demo")
         from . import demo
         print(json.dumps(demo.build(years=a.years), indent=2, default=str))
-        print("\nOpen it with:  trading dashboard   (it uses the demo data until real data exists)")
+        print("\nDemo data is for tests only; the dashboard never shows it unless you set TRADING_DATA_DIR=data/demo")
         return 0
     if a.cmd == "dashboard":
         app = Path(__file__).with_name("app.py")
         d = paths.dashboard_dir()
         os.environ["TRADING_DATA_DIR"] = str(d)
         port = 8501
-        print(f"Data: {d}{'  (demo data)' if (d / 'DEMO').exists() else ''}")
+        print(f"Data: {d}{'  (DEMO DATA, because TRADING_DATA_DIR points at it)' if (d / 'DEMO').exists() else ''}")
         print(f"Opening http://localhost:{port}  (press Ctrl+C here to stop)")
         import threading, webbrowser
         threading.Timer(3, webbrowser.open, [f"http://localhost:{port}"]).start()

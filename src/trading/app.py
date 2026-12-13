@@ -10,7 +10,7 @@ import streamlit as st
 
 from trading import paths
 
-# Use the demo data when no real data exists yet (also when started with plain `streamlit run`).
+# Real data folder (data/) unless TRADING_DATA_DIR says otherwise.
 os.environ.setdefault("TRADING_DATA_DIR", str(paths.dashboard_dir()))
 from trading.settings import load_settings
 
@@ -43,8 +43,10 @@ st.markdown(CSS, unsafe_allow_html=True)
 doc_path = paths.reports_dir() / "latest_suggestions.json"
 if not doc_path.exists():
     st.title("Today's suggestions")
-    st.info("No suggestions yet. Run `trading backfill`, then `trading train`, then `trading daily`. "
-            "To try it without internet, run `trading demo`, then `trading dashboard`.")
+    st.info("No suggestions yet. Run `trading backfill`, then `trading train`, then `trading daily`.\n\n"
+            "Real data comes from NSE's daily bhavcopy files and AMFI's NAV files. Example: "
+            "`trading backfill --start 2019-01-01`, then `trading train`, then `trading daily`, "
+            "then refresh this page.")
     st.stop()
 doc = json.loads(doc_path.read_text())
 s = load_settings()

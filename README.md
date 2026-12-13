@@ -41,25 +41,18 @@ pip install -e ".[dev,llm]"
 
 Check it worked: `trading check-settings` should print "Settings OK".
 
-## Try it first with demo data (no internet needed)
-
-```
-trading demo          # builds 5 years of synthetic data, trains, makes suggestions (~3 min)
-trading dashboard     # opens http://localhost:8501 in your browser; Ctrl+C to stop
-```
-
-Until you have real data, `trading dashboard` shows the demo data, with a banner
-saying it is fake. Once `trading daily` has made real suggestions, it shows those.
-Streamlit's first-run email question is switched off (`.streamlit/config.toml`).
-
-## Real use
+## Get real data and suggestions
 
 ```
 trading backfill --start 2019-01-01   # downloads NSE + AMFI history (takes a while)
 trading train                          # trains the 3 models, writes backtest reports
 trading daily                          # after 7 PM IST: fetch today, suggest, explain
-trading dashboard
+trading dashboard                      # opens http://localhost:8501; Ctrl+C to stop
 ```
+
+The dashboard shows only real data. If nothing has been fetched yet it says so and
+lists these commands. Streamlit's first-run email question is switched off
+(`.streamlit/config.toml`).
 
 - Run `trading daily` each weekday evening (cron on Mac/Linux:
   `30 19 * * 1-5 cd /path/to/repo && .venv/bin/trading daily`).
@@ -88,5 +81,6 @@ Ranking your own picks, the IPO model, and US stocks (design doc steps 24-26).
 
 ```
 pytest -m "not slow"   # fast tests
-pytest                  # includes the 2 minute end-to-end demo run
+pytest                  # includes a 2 minute end-to-end run on synthetic test data
+                        # (`trading demo`; for testing only, never shown by default)
 ```
