@@ -163,10 +163,9 @@ st.caption("Backtest = walk-forward: each year was predicted by a model trained 
            "Live results count only suggestions made before their outcome was known.")
 
 with st.expander("Data health"):
-    try:
-        from trading import store, ingest
-        con = store.connect(read_only=True)
-        st.dataframe(ingest.health_report(con, 15), hide_index=True)
-        con.close()
-    except Exception as e:  # the evening job may hold the database
-        st.write(f"Data health is unavailable while the daily job runs ({e}).")
+    # Read from a file the pipeline writes, so the dashboard never locks the database.
+    hp = paths.reports_dir() / "health.json"
+    if hp.exists():
+        st.dataframe(json.loads(hp.read_text()), hide_index=True)
+    else:
+        st.write("No health report yet. It is written by `trading backfill` and `trading daily`.")

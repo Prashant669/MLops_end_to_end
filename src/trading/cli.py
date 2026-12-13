@@ -63,17 +63,22 @@ def main(argv: list[str] | None = None) -> int:
                                 "--browser.gatherUsageStats", "false"], cwd=paths.ROOT)
 
     from . import pipeline
-    if a.cmd == "backfill":
-        print(json.dumps(pipeline.backfill(a.start, a.end, navs=not a.no_navs), indent=2, default=str))
-    elif a.cmd == "train":
-        print(json.dumps(pipeline.train(), indent=2, default=str))
-    elif a.cmd == "daily":
-        print(json.dumps(pipeline.daily(a.date), indent=2, default=str))
-    elif a.cmd == "suggest":
-        doc = pipeline.suggest(as_of=a.as_of)
-        print(f"{sum(1 for x in doc['suggestions'] if x['passes_filters'])} suggestions for {doc['as_of']}")
-    elif a.cmd == "health":
-        print(pipeline.health().to_string(index=False))
+    from .store import DatabaseBusy
+    try:
+        if a.cmd == "backfill":
+            print(json.dumps(pipeline.backfill(a.start, a.end, navs=not a.no_navs), indent=2, default=str))
+        elif a.cmd == "train":
+            print(json.dumps(pipeline.train(), indent=2, default=str))
+        elif a.cmd == "daily":
+            print(json.dumps(pipeline.daily(a.date), indent=2, default=str))
+        elif a.cmd == "suggest":
+            doc = pipeline.suggest(as_of=a.as_of)
+            print(f"{sum(1 for x in doc['suggestions'] if x['passes_filters'])} suggestions for {doc['as_of']}")
+        elif a.cmd == "health":
+            print(pipeline.health().to_string(index=False))
+    except DatabaseBusy as e:
+        print(e, file=sys.stderr)
+        return 1
     return 0
 
 

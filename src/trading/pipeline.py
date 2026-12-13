@@ -13,6 +13,13 @@ from .sources.fetch import Fetcher
 log = logging.getLogger(__name__)
 
 
+def write_health(con, days: int = 15) -> None:
+    """Save the data health table for the dashboard, which never opens the database itself."""
+    df = ingest.health_report(con, days)
+    df["date"] = df["date"].astype(str)
+    (paths.reports_dir() / "health.json").write_text(df.to_json(orient="records"))
+
+
 def backfill(start: date, end: date, fetcher: Fetcher | None = None, navs: bool = True) -> dict:
     fetcher = fetcher or Fetcher()
     con = store.connect()
@@ -20,6 +27,7 @@ def backfill(start: date, end: date, fetcher: Fetcher | None = None, navs: bool 
         info = ingest.ingest_stock_info(con, fetcher)
         days = ingest.backfill(con, start, end, fetcher)
         nav_rows = ingest.ingest_navs_history(con, start, end, fetcher) if navs else 0
+        write_health(con)
         return {"stock_list": info, "days_tried": len(days),
                 "days_loaded": sum(1 for d in days if d.get("prices")),
                 "errors": [d for d in days if d.get("error")][:10], "nav_rows": nav_rows}
@@ -76,6 +84,7 @@ def daily(d: date | None = None, fetcher: Fetcher | None = None, s: Settings | N
                 res["navs"] = ingest.ingest_navs_latest(con, fetcher)
             except Exception as e:
                 res["navs"] = f"failed: {e}"
+        write_health(con)
     finally:
         con.close()
     if res.get("holiday"):

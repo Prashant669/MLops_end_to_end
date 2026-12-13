@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import re
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -30,8 +32,30 @@ CREATE TABLE IF NOT EXISTS suggestions (
 """
 
 
-def connect(read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    con = duckdb.connect(str(paths.db_path()), read_only=read_only)
+class DatabaseBusy(RuntimeError):
+    """Another program holds the database lock."""
+
+
+def connect(read_only: bool = False, wait_s: float = 20) -> duckdb.DuckDBPyConnection:
+    """Open the database. Only one program can write at a time, so wait briefly for a lock, then explain."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            con = duckdb.connect(str(paths.db_path()), read_only=read_only)
+            break
+        except duckdb.IOException as e:
+            if "lock" not in str(e).lower():
+                raise
+            if time.monotonic() >= deadline:
+                m = re.search(r"PID (\d+)", str(e))
+                pid = m.group(1) if m else "?"
+                raise DatabaseBusy(
+                    f"The database {paths.db_path()} is in use by another program (process {pid}).\n"
+                    f"Usually that is another trading command still running, for example a backfill in another "
+                    f"Terminal window, or an old dashboard. Let it finish, or stop it:\n"
+                    f"  ps -p {pid} -o command     # see what it is\n"
+                    f"  kill {pid}                 # stop it, then run your command again") from None
+            time.sleep(1)
     if not read_only:
         con.execute(SCHEMA)
     return con
