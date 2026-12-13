@@ -1,0 +1,6 @@
+# Skips Streamlit's first-run email prompt and usage stats.
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

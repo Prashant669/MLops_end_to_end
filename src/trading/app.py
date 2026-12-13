@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import html
+import os
 import json
 
 import streamlit as st
 
 from trading import paths
+
+# Use the demo data when no real data exists yet (also when started with plain `streamlit run`).
+os.environ.setdefault("TRADING_DATA_DIR", str(paths.dashboard_dir()))
 from trading.settings import load_settings
 
 st.set_page_config(page_title="Daily suggestions", layout="wide")
@@ -40,7 +44,7 @@ doc_path = paths.reports_dir() / "latest_suggestions.json"
 if not doc_path.exists():
     st.title("Today's suggestions")
     st.info("No suggestions yet. Run `trading backfill`, then `trading train`, then `trading daily`. "
-            "To try it without internet, run `trading demo` and open it with `TRADING_DATA_DIR=data/demo trading dashboard`.")
+            "To try it without internet, run `trading demo`, then `trading dashboard`.")
     st.stop()
 doc = json.loads(doc_path.read_text())
 s = load_settings()

@@ -21,21 +21,36 @@ rejected and a plain template is used instead.
 Settings live in `config/settings.yaml` (top N, default sort, minimum probability
 and return per window, markets). Check them with `trading check-settings`.
 
-## Setup
+## Setup on a Mac
+
+The Mac's built-in Python (3.9) is too old; the app needs 3.11 or newer.
 
 ```
-python -m venv .venv && source .venv/bin/activate
+# 1. Tools (Homebrew from https://brew.sh if you don't have it)
+brew install python@3.12 libomp      # libomp is needed by LightGBM
+
+# 2. A virtual environment with the new Python
+cd "/path/to/MLops_end_to_end"
+python3.12 -m venv .venv
+source .venv/bin/activate              # run this in every new Terminal window
+
+# 3. Install (a new pip is needed for an editable install)
+python -m pip install --upgrade pip
 pip install -e ".[dev,llm]"
 ```
+
+Check it worked: `trading check-settings` should print "Settings OK".
 
 ## Try it first with demo data (no internet needed)
 
 ```
-trading demo          # builds 5 years of synthetic data, trains, makes suggestions
-trading dashboard     # opens the screen in your browser
+trading demo          # builds 5 years of synthetic data, trains, makes suggestions (~3 min)
+trading dashboard     # opens http://localhost:8501 in your browser; Ctrl+C to stop
 ```
 
-Demo data is fake and the dashboard shows a banner saying so.
+Until you have real data, `trading dashboard` shows the demo data, with a banner
+saying it is fake. Once `trading daily` has made real suggestions, it shows those.
+Streamlit's first-run email question is switched off (`.streamlit/config.toml`).
 
 ## Real use
 
