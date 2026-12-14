@@ -56,6 +56,43 @@ def train(s: Settings | None = None) -> dict:
     return out
 
 
+def show_features(symbol: str) -> str:
+    """One stock's latest row: every clue with its plain label and value."""
+    con = store.connect(read_only=True)
+    try:
+        f = features.build(con)
+    finally:
+        con.close()
+    rows = f[f["symbol"] == symbol]
+    if rows.empty:
+        return f"No data for {symbol}. Check the symbol (NSE code, e.g. TCS) and run `trading backfill` first."
+    r = rows.iloc[-1]
+    lines = [f"{symbol} on {r['date']:%d %b %Y}, close ₹{r['close']:,.2f}", ""]
+    for name in features.FEATURES:
+        tag = " (weekly)" if name in features.WEEKLY_FEATURES else ""
+        lines.append(f"  {name:15s} {features.fmt(name, r[name])}{tag}")
+    return "\n".join(lines)
+
+
+def compare_features(s: Settings | None = None) -> dict:
+    """Fair test of the weekly clues per window; `trading train` then uses the winner."""
+    s = s or load_settings()
+    con = store.connect()
+    try:
+        feats = features.build(con)
+    finally:
+        con.close()
+    out = {}
+    for name, w in model.WINDOWS.items():
+        h = getattr(s.horizons, name)
+        try:
+            out[name] = model.compare_features(feats, w, h.top_n, s.suggestion_filters.min_probability)
+        except Exception as e:  # e.g. not enough history yet
+            out[name] = {"use": "base", "verdict": f"not tested: {e}"}
+    (paths.reports_dir() / "feature_test.json").write_text(json.dumps(out, indent=2, default=float))
+    return out
+
+
 def suggest(s: Settings | None = None, as_of: date | None = None) -> dict:
     s = s or load_settings()
     con = store.connect()

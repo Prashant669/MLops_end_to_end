@@ -57,6 +57,10 @@ lists these commands. Streamlit's first-run email question is switched off
 - Run `trading daily` each weekday evening (cron on Mac/Linux:
   `30 19 * * 1-5 cd /path/to/repo && .venv/bin/trading daily`).
 - Re-run `trading train` once a month.
+- `trading compare-features` tests whether the weekly clues (each of the last 4 weeks' price change,
+  1-week volatility, volume and delivery) improve each window on held-out years; `trading train`
+  then uses the winner per window (see `data/reports/feature_test.json`).
+- `trading show-features --symbol TCS` prints one stock's clues for its latest day in plain words.
 - `trading health` lists missing days, quarantined rows and file fingerprints.
 - Data goes to `data/` (ignored by git). Set `TRADING_DATA_DIR` to put it elsewhere.
 

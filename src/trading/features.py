@@ -33,8 +33,20 @@ FEATURES: dict[str, tuple[str, str]] = {
     "idx_ret_63": ("Nifty 50 3-month change", "pct"),
     "idx_dist_ma200": ("Nifty 50 distance from its 200-day average", "pct"),
     "breadth_200": ("share of stocks above their 200-day average", "pct"),
+    # weekly clues (5 trading days); used only where `trading compare-features` shows they help
+    "ret_5": ("week 1 (last 5 trading days) price change", "pct"),
+    "ret_w2": ("week 2 (6-10 trading days ago) price change", "pct"),
+    "ret_w3": ("week 3 (11-15 trading days ago) price change", "pct"),
+    "ret_w4": ("week 4 (16-20 trading days ago) price change", "pct"),
+    "vol_5": ("1-week volatility, yearly terms", "pct"),
+    "dist_ma5": ("distance from the 5-day average", "pct"),
+    "vol_ratio_5": ("1-week average volume vs its 20-day average", "x"),
+    "deliv_pct_5": ("delivery share of volume, 1-week average", "pct100"),
 }
-MODEL_FEATURES = [f for f in FEATURES if f not in ("turnover_cr_20", "rank_ret_126")] + ["rank_ret_126"]
+WEEKLY_FEATURES = ["ret_5", "ret_w2", "ret_w3", "ret_w4", "vol_5", "dist_ma5", "vol_ratio_5", "deliv_pct_5"]
+BASE_FEATURES = [f for f in FEATURES if f not in ("turnover_cr_20", "rank_ret_126", *WEEKLY_FEATURES)] + ["rank_ret_126"]
+MODEL_FEATURES = BASE_FEATURES  # kept for older code; each saved model records its own list
+FEATURE_SETS = {"base": BASE_FEATURES, "base+weekly": BASE_FEATURES + WEEKLY_FEATURES}
 
 
 def fmt(name: str, value: float) -> str:
@@ -100,6 +112,13 @@ def _per_symbol(g: pd.DataFrame) -> pd.DataFrame:
     out["vol_ratio_20"] = g["adj_volume"] / g["adj_volume"].rolling(20).mean()
     out["deliv_pct"] = g["deliv_pct"]
     out["deliv_pct_20"] = g["deliv_pct"].rolling(20, min_periods=10).mean()
+    out["ret_5"] = c / c.shift(5) - 1
+    for k in (2, 3, 4):  # each earlier week on its own: close at its end / close at its start
+        out[f"ret_w{k}"] = c.shift(5 * (k - 1)) / c.shift(5 * k) - 1
+    out["vol_5"] = r.rolling(5).std() * np.sqrt(252)
+    out["dist_ma5"] = c / c.rolling(5).mean() - 1
+    out["vol_ratio_5"] = g["adj_volume"].rolling(5).mean() / g["adj_volume"].rolling(20).mean()
+    out["deliv_pct_5"] = g["deliv_pct"].rolling(5, min_periods=3).mean()
     out["turnover_cr_20"] = g["turnover"].rolling(20, min_periods=10).mean() / 1e7
     return out
 

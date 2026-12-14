@@ -18,7 +18,7 @@ from .settings import Settings
 
 log = logging.getLogger(__name__)
 
-DELIVERY_FEATURES = {"deliv_pct", "deliv_pct_20"}
+DELIVERY_FEATURES = {"deliv_pct", "deliv_pct_20", "deliv_pct_5"}
 INDEX_FEATURES = {"idx_ret_63", "idx_dist_ma200"}
 MARKET_WIDE = INDEX_FEATURES | {"breadth_200"}  # same for every stock, so never given as a reason for one
 
@@ -79,7 +79,7 @@ def _stock_suggestions(con, s: Settings, feats: pd.DataFrame, info: pd.DataFrame
                 action, prob = "Sell", 1 - p
             else:
                 action, prob = "Hold", max(p, 1 - p)
-            contrib = pd.Series(r["contrib"], index=model.MODEL_FEATURES)
+            contrib = pd.Series(r["contrib"], index=model.features_of(bundle["model"]))
             sign = -1 if action == "Sell" else 1
             ranked = (contrib * sign).sort_values(ascending=False)
             own = [c for c in ranked.index if c not in MARKET_WIDE and pd.notna(row[c])]

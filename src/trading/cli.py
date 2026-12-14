@@ -35,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("health", help="data-health report for the last 30 trading days")
     dm = sub.add_parser("demo", help="build a demo with made-up data (no internet) in data/demo")
     dm.add_argument("--years", type=int, default=8)
+    sf = sub.add_parser("show-features", help="print one stock's clues for its latest day, in plain words")
+    sf.add_argument("--symbol", required=True)
+    sub.add_parser("compare-features", help="test whether the weekly clues improve the models; train uses the winner")
     sub.add_parser("dashboard", help="open the dashboard in your browser")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(message)s")
@@ -67,6 +70,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.cmd == "backfill":
             print(json.dumps(pipeline.backfill(a.start, a.end, navs=not a.no_navs), indent=2, default=str))
+        elif a.cmd == "show-features":
+            print(pipeline.show_features(a.symbol.upper()))
+        elif a.cmd == "compare-features":
+            res = pipeline.compare_features()
+            for name, r in res.items():
+                print(f"{name}: {r['verdict']}")
+                for k in ("base", "base+weekly"):
+                    if k in r:
+                        print(f"   {k:12s} ranking score (AUC) {r[k]['auc']:.3f}   top-pick hit rate {r[k]['hit_rate'] or 0:.0%}   avg return per pick {r[k]['avg_return_pct'] or 0:+.1f}%")
+            print("\nNow run `trading train`; it uses the winning set for each window.")
         elif a.cmd == "train":
             print(json.dumps(pipeline.train(), indent=2, default=str))
         elif a.cmd == "daily":

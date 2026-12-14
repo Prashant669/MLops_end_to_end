@@ -19,7 +19,9 @@ import pandas as pd
 from sklearn.isotonic import IsotonicRegression
 
 from . import costs, paths
-from .features import MODEL_FEATURES, add_labels
+from sklearn.metrics import roc_auc_score
+
+from .features import BASE_FEATURES, FEATURE_SETS, add_labels
 
 log = logging.getLogger(__name__)
 
@@ -67,22 +69,29 @@ def training_frame(feats: pd.DataFrame, w: Window) -> pd.DataFrame:
     return df
 
 
-def _fit(train: pd.DataFrame) -> dict:
-    X = train[MODEL_FEATURES]
+def _fit(train: pd.DataFrame, features: list[str] = BASE_FEATURES, quantiles: bool = True) -> dict:
+    X = train[features]
     clf = lgb.LGBMClassifier(**PARAMS).fit(X, train["y_beat"])
-    q = {a: lgb.LGBMRegressor(objective="quantile", alpha=a, **PARAMS).fit(X, train["y_net"]) for a in (0.1, 0.5, 0.9)}
-    return {"clf": clf, "q": q}
+    q = {a: lgb.LGBMRegressor(objective="quantile", alpha=a, **PARAMS).fit(X, train["y_net"]) for a in (0.1, 0.5, 0.9)} if quantiles else {}
+    return {"clf": clf, "q": q, "features": list(features)}
+
+
+def features_of(m: dict) -> list[str]:
+    return m.get("features", BASE_FEATURES)
 
 
 def _predict(m: dict, X: pd.DataFrame) -> pd.DataFrame:
+    f = features_of(m)
     out = pd.DataFrame(index=X.index)
-    out["p_raw"] = m["clf"].predict_proba(X[MODEL_FEATURES])[:, 1]
-    qs = np.sort(np.column_stack([m["q"][a].predict(X[MODEL_FEATURES]) for a in (0.1, 0.5, 0.9)]), axis=1)
+    out["p_raw"] = m["clf"].predict_proba(X[f])[:, 1]
+    if not m["q"]:
+        return out
+    qs = np.sort(np.column_stack([m["q"][a].predict(X[f]) for a in (0.1, 0.5, 0.9)]), axis=1)
     out["p10"], out["p50"], out["p90"] = qs[:, 0], qs[:, 1], qs[:, 2]
     return out
 
 
-def walk_forward(df: pd.DataFrame, w: Window) -> pd.DataFrame:
+def walk_forward(df: pd.DataFrame, w: Window, features: list[str] = BASE_FEATURES, quantiles: bool = True) -> pd.DataFrame:
     """Train on all years before Y (with a gap so no label overlaps Y), test on Y, roll forward."""
     years = sorted(df["date"].dt.year.unique())
     preds = []
@@ -92,7 +101,7 @@ def walk_forward(df: pd.DataFrame, w: Window) -> pd.DataFrame:
         test = df[df["date"].dt.year == y]
         if len(train) < 5000 or test.empty:
             continue
-        m = _fit(train)
+        m = _fit(train, features, quantiles)
         p = _predict(m, test)
         preds.append(pd.concat([test[["date", "symbol", "fwd_ret", "fwd_idx_ret", "excess", "y_beat", "y_net", "ret_126"]], p], axis=1))
         log.info("%s: tested %s on %d rows", w.name, y, len(test))
@@ -139,24 +148,61 @@ def backtest(oos: pd.DataFrame, w: Window, top_n: int, min_prob: float, every: i
     }
 
 
+def chosen_features(window: str) -> tuple[str, list[str]]:
+    """The feature set `trading compare-features` found best for this window; the base set until it has run."""
+    p = paths.reports_dir() / "feature_test.json"
+    if p.exists():
+        name = json.loads(p.read_text()).get(window, {}).get("use", "base")
+        if name in FEATURE_SETS:
+            return name, FEATURE_SETS[name]
+    return "base", BASE_FEATURES
+
+
+def compare_features(feats: pd.DataFrame, w: Window, top_n: int, min_prob: float, candidate: str = "base+weekly") -> dict:
+    """Same rows, same years, same rules: the current clues vs the current clues plus the candidate ones.
+
+    The candidate is kept only if it ranks stocks better (AUC) in most test years
+    AND its top picks did at least as well after costs and tax.
+    """
+    df = training_frame(feats, w)
+    out = {}
+    for name in ("base", candidate):
+        oos = walk_forward(df, w, FEATURE_SETS[name])
+        iso, _ = calibrate(oos)
+        oos["p"] = iso.predict(oos["p_raw"])
+        auc = oos.groupby(oos["date"].dt.year).apply(lambda g: roc_auc_score(g["y_beat"], g["p_raw"]) if g["y_beat"].nunique() > 1 else np.nan)
+        bt = backtest(oos, w, top_n, min_prob)
+        out[name] = {"auc_by_year": {int(k): round(float(v), 4) for k, v in auc.items()}, "auc": round(float(roc_auc_score(oos["y_beat"], oos["p_raw"])), 4),
+                     "hit_rate": bt.get("hit_rate"), "avg_return_pct": bt.get("avg_return_pct"), "calls": bt.get("calls")}
+    years = [y for y in out["base"]["auc_by_year"] if y in out[candidate]["auc_by_year"]]
+    wins = sum(out[candidate]["auc_by_year"][y] > out["base"]["auc_by_year"][y] for y in years)
+    better_picks = (out[candidate]["avg_return_pct"] or -1e9) >= (out["base"]["avg_return_pct"] or -1e9)
+    keep = wins > len(years) / 2 and better_picks
+    return {**out, "years": years, "candidate_won_years": wins, "use": candidate if keep else "base",
+            "verdict": (f"keep {candidate}: better ranking in {wins} of {len(years)} test years and picks did at least as well"
+                        if keep else f"keep base: {candidate} ranked better in {wins} of {len(years)} test years"
+                        + (", but its top picks earned less" if not better_picks else ", not a majority"))}
+
+
 def train_window(feats: pd.DataFrame, w: Window, top_n: int, min_prob: float) -> dict:
+    set_name, features = chosen_features(w.name)
     df = training_frame(feats, w)
     if df.empty or df["date"].dt.year.nunique() < MIN_TRAIN_YEARS + 1:
         raise RuntimeError(f"{w.name}: need at least {MIN_TRAIN_YEARS + 1} years of history with labels")
-    oos = walk_forward(df, w)
+    oos = walk_forward(df, w, features)
     if oos.empty:
         raise RuntimeError(f"{w.name}: walk-forward produced no out-of-sample predictions")
     iso, reliability = calibrate(oos)
     oos["p"] = iso.predict(oos["p_raw"])
     coverage = float(((oos["y_net"] >= oos["p10"]) & (oos["y_net"] <= oos["p90"])).mean())
     bt = backtest(oos, w, top_n, min_prob)
-    final = _fit(df)
+    final = _fit(df, features)
     version = f"{w.model_name}-{datetime.now(timezone.utc):%Y%m%d}"
     meta = {
         "window": w.name, "version": version, "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "train_rows": int(len(df)), "train_from": str(df["date"].min().date()), "train_to": str(df["date"].max().date()),
         "oos_rows": int(len(oos)), "oos_hit_rate_all": float(oos["y_beat"].mean()),
-        "range_coverage": coverage, "features": MODEL_FEATURES, "backtest": bt,
+        "range_coverage": coverage, "feature_set": set_name, "features": features, "backtest": bt,
         "reliability": reliability.to_dict("records"), "cost_round_trip_pct": costs.round_trip_cost_pct(),
     }
     joblib.dump({"model": final, "calibrator": iso, "meta": meta}, paths.models_dir() / f"{w.name}.joblib")
@@ -172,6 +218,6 @@ def load(window: str) -> dict | None:
 def score(bundle: dict, X: pd.DataFrame) -> pd.DataFrame:
     p = _predict(bundle["model"], X)
     p["p"] = bundle["calibrator"].predict(p["p_raw"])
-    contrib = bundle["model"]["clf"].predict(X[MODEL_FEATURES], pred_contrib=True)
+    contrib = bundle["model"]["clf"].predict(X[features_of(bundle["model"])], pred_contrib=True)
     p["contrib"] = list(contrib[:, :-1])
     return p
