@@ -65,10 +65,12 @@ def fmt(name: str, value: float) -> str:
 
 
 def load_prices(con, start=None) -> pd.DataFrame:
+    """Company shares only. ETFs, liquid funds, gold and index funds also trade in series EQ,
+    but their ISIN starts with INF (fund units) instead of INE (company shares), so they are left out."""
     q = """SELECT p.date, p.symbol, p.open, p.high, p.low, p.close, p.prev_close, p.volume, p.turnover,
                   d.deliv_pct, p.file_id
            FROM prices p LEFT JOIN delivery d ON d.date = p.date AND d.symbol = p.symbol AND d.series = p.series
-           WHERE p.series = 'EQ'""" + (" AND p.date >= ?" if start else "") + " ORDER BY p.symbol, p.date"
+           WHERE p.series = 'EQ' AND p.isin LIKE 'INE%'""" + (" AND p.date >= ?" if start else "") + " ORDER BY p.symbol, p.date"
     df = con.execute(q, [start] if start else []).fetchdf()
     df["date"] = pd.to_datetime(df["date"])
     return df
