@@ -43,16 +43,17 @@ def train(s: Settings | None = None) -> dict:
     finally:
         con.close()
     out = {}
-    for name, w in model.WINDOWS.items():
-        h = getattr(s.horizons, name)
+    for name, w in model.windows(s).items():
+        h = s.horizons.get(name)
         try:
             meta = model.train_window(feats, w, h.top_n, s.suggestion_filters.min_probability)
             bt = meta["backtest"]
-            out[name] = {"version": meta["version"], "hit_rate": bt.get("hit_rate"), "avg_return_pct": bt.get("avg_return_pct"),
-                         "index_avg_pct": bt.get("index_avg_pct"), "years_beating_index": f"{bt.get('years_beating_index')}/{bt.get('years')}",
+            out[name] = {"version": meta["version"], "profit_hit_rate": bt.get("hit_rate"), "beat_nifty_rate": bt.get("beat_index_rate"),
+                         "avg_return_pct": bt.get("avg_return_pct"), "avg_predicted_pct": bt.get("avg_predicted_pct"),
+                         "nifty_avg_pct": bt.get("index_avg_pct"), "years_beating_nifty": f"{bt.get('years_beating_index')}/{bt.get('years')}",
                          "range_coverage": meta["range_coverage"]}
-        except RuntimeError as e:
-            out[name] = {"error": str(e)}
+        except model.NotEnoughHistory as e:
+            out[name] = {"not_enough_history": str(e)}
     return out
 
 
@@ -83,8 +84,8 @@ def compare_features(s: Settings | None = None) -> dict:
     finally:
         con.close()
     out = {}
-    for name, w in model.WINDOWS.items():
-        h = getattr(s.horizons, name)
+    for name, w in model.windows(s).items():
+        h = s.horizons.get(name)
         try:
             out[name] = model.compare_features(feats, w, h.top_n, s.suggestion_filters.min_probability)
         except Exception as e:  # e.g. not enough history yet
@@ -100,8 +101,14 @@ def suggest(s: Settings | None = None, as_of: date | None = None) -> dict:
         doc = recommend.run(con, s, as_of)
         doc = explain.explain_all(doc)
         doc["scorecard"] = journal.scorecard(con)
-        doc["backtests"] = {n: json.loads(p.read_text()).get("backtest") for n in model.WINDOWS
-                            if (p := paths.reports_dir() / f"backtest_{n}.json").exists()}
+        doc["backtests"] = {}
+        doc["model_reports"] = {}
+        for n in model.windows(s):
+            p = model.report_path(n)
+            if p.exists():
+                rep = json.loads(p.read_text())
+                doc["backtests"][n] = rep.get("backtest")
+                doc["model_reports"][n] = {k: rep.get(k) for k in ("status", "message", "range_coverage", "checked_from", "checked_to", "reliability")}
         (paths.reports_dir() / "latest_suggestions.json").write_text(json.dumps(doc, default=float))
         return doc
     finally:

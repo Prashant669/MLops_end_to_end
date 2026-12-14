@@ -10,13 +10,18 @@ models checked by a walk-forward backtest. The optional AI explanation may only 
 numbers from that evidence and must cite it as [E1], [E2]...; anything else is
 rejected and a plain template is used instead.
 
-## Time windows
+## Horizons
 
-| Window | Holding period | Model target |
-|---|---|---|
-| Very short | 0-3 months | 40 trading days |
-| Short term | 3-12 months | 180 trading days |
-| Long term | over 1 year | 252 trading days (taxed as long term) |
+Seven holding periods, each with its own two models: 1 week, 2 weeks, 3 weeks, 1 month,
+3 months, 6 months and 1 year (5 to 252 trading days). For each stock and horizon:
+
+- a **return model** predicts how much the stock will beat or lag the Nifty 50, in %;
+  adding the Nifty's typical move over that horizon gives the **expected total return**;
+- a **profit model** gives the **chance of making a profit** after costs and tax;
+- the **low / middle / high range** comes from how far off the return model was on later years it never saw.
+
+Chances are calibrated only on years before the year they are checked on. A horizon without
+enough history (5 years of known outcomes) says so instead of showing weak numbers.
 
 Settings live in `config/settings.yaml` (top N, default sort, minimum probability
 and return per window, markets). Check them with `trading check-settings`.
@@ -45,7 +50,8 @@ Check it worked: `trading check-settings` should print "Settings OK".
 
 ```
 trading backfill --start 2019-01-01   # downloads NSE + AMFI history (takes a while)
-trading train                          # trains the 3 models, writes backtest reports
+trading compare-features               # optional: tests whether the weekly clues help each horizon
+trading train                          # trains 2 models for each of the 7 horizons, writes test reports
 trading daily                          # after 7 PM IST: fetch today, suggest, explain
 trading dashboard                      # opens http://localhost:8501; Ctrl+C to stop
 ```

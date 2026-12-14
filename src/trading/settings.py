@@ -19,17 +19,11 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "settings.yaml"
-HORIZON_NAMES = ("very_short", "short_term", "long_term")
+HORIZON_ORDER = ("1w", "2w", "3w", "1m", "3m", "6m", "1y")
 
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class Review(str, Enum):
-    daily = "daily"
-    weekly = "weekly"
-    monthly = "monthly"
 
 
 class SortBy(str, Enum):
@@ -44,48 +38,50 @@ class Investor(Strict):
 
 class Horizon(Strict):
     label: str
-    min_days: int = Field(ge=0)
-    max_days: int | None = Field(default=None, gt=0)
-    min_expected_return_pct: float = Field(ge=0)
+    trading_days: int = Field(ge=1, le=400)
+    min_expected_return_pct: float
     top_n: int = Field(ge=1, le=100)
-    review: Review
 
-    @model_validator(mode="after")
-    def _days_in_order(self) -> "Horizon":
-        if self.max_days is not None and self.max_days < self.min_days:
-            raise ValueError("max_days must be at least min_days")
-        return self
+    @property
+    def calendar_days(self) -> int:
+        """Holding period in calendar days, for tax (252 trading days = 366 calendar days, long-term)."""
+        return -(-self.trading_days * 366 // 252)
 
 
 class Horizons(Strict):
-    very_short: Horizon
-    short_term: Horizon
-    long_term: Horizon
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _build(cls, raw):
+        if not isinstance(raw, dict) or not raw:
+            raise ValueError("give at least one horizon")
+        return {str(k): (v if isinstance(v, Horizon) else Horizon.model_validate(v)) for k, v in raw.items()}
 
     @model_validator(mode="after")
-    def _ranges_follow_each_other(self) -> "Horizons":
-        ordered = self.ordered()
-        for earlier, later in zip(ordered, ordered[1:]):
-            if earlier.max_days is None or later.min_days != earlier.max_days + 1:
-                raise ValueError(
-                    f"horizons must follow each other without gaps or overlaps: "
-                    f"'{earlier.label}' ends at {earlier.max_days}, "
-                    f"'{later.label}' starts at {later.min_days}"
-                )
-        if ordered[-1].max_days is not None:
-            raise ValueError("long_term must have no upper limit (max_days: null)")
+    def _distinct_lengths(self) -> "Horizons":
+        days = [h.trading_days for h in self.all().values()]
+        if len(days) != len(set(days)):
+            raise ValueError("two horizons have the same trading_days")
         return self
 
+    def all(self) -> dict[str, Horizon]:
+        """Every horizon, shortest first."""
+        items = {k: v for k, v in (self.__pydantic_extra__ or {}).items() if isinstance(v, Horizon)}
+        return dict(sorted(items.items(), key=lambda kv: kv[1].trading_days))
+
+    def names(self) -> list[str]:
+        return list(self.all())
+
+    def get(self, name: str) -> Horizon:
+        return self.all()[name]
+
     def ordered(self) -> list[Horizon]:
-        return [getattr(self, n) for n in HORIZON_NAMES]
+        return list(self.all().values())
 
     def for_days(self, days: int) -> str:
-        """Name of the time window a holding period of `days` belongs to."""
-        for name in HORIZON_NAMES:
-            h: Horizon = getattr(self, name)
-            if days >= h.min_days and (h.max_days is None or days <= h.max_days):
-                return name
-        raise ValueError(f"no horizon covers {days} days")
+        """Name of the horizon closest to a holding period of `days` trading days."""
+        return min(self.all().items(), key=lambda kv: abs(kv[1].trading_days - days))[0]
 
 
 class SuggestionFilters(Strict):
@@ -146,14 +142,14 @@ def load_settings(path: str | Path = DEFAULT_PATH) -> Settings:
 def summary(s: Settings) -> str:
     f = s.suggestion_filters
     order = "highest probability" if s.default_sort is SortBy.probability else "highest expected return"
-    lines = ["Suggestion-only mode: no capital, no orders.", f"Default order: {order} first", "Time windows:"]
+    lines = ["Suggestion-only mode: no capital, no orders.", f"Default order: {order} first", "Horizons:"]
     for h in s.horizons.ordered():
         lines.append(
-            f"  {h.label:<30} top {h.top_n}, expected return >= {h.min_expected_return_pct:g}%, "
-            f"refreshed {h.review.value}"
+            f"  {h.label:<10} {h.trading_days:>3} trading days, top {h.top_n}, "
+            f"expected return >= {h.min_expected_return_pct:g}%"
         )
     lines.append(
-        f"Shown only if: probability >= {f.min_probability:.0%}, "
+        f"Shown only if: chance of profit >= {f.min_probability:.0%}, "
         f"daily traded value >= {f.min_avg_daily_value_cr:g} crore"
         + (", returns after costs and tax" if f.returns_after_costs_and_tax else "")
     )

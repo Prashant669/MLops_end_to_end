@@ -50,7 +50,8 @@ if not doc_path.exists():
     st.stop()
 doc = json.loads(doc_path.read_text())
 s = load_settings()
-names = {"very_short": s.horizons.very_short.label, "short_term": s.horizons.short_term.label, "long_term": s.horizons.long_term.label}
+names = {n: s.horizons.get(n).label for n in s.horizons.names()}
+first = next(iter(names))
 
 if doc.get("demo"):
     st.markdown('<div class="demo">Demo: every stock, fund and number on this screen is made up, to show how the app works. Nothing here is a real recommendation.</div>', unsafe_allow_html=True)
@@ -65,14 +66,15 @@ with c2:
     sort = st.segmented_control("Sort by", ["Highest probability", "Highest return"],
                                 default="Highest probability" if s.default_sort.value == "probability" else "Highest return", key="sort")
 with c3:
-    top = st.segmented_control("Show top", [5, 10, 20, 50], default=s.horizons.very_short.top_n if s.horizons.very_short.top_n in (5, 10, 20, 50) else 5, key="top")
+    top = st.segmented_control("Show top", [5, 10, 20, 50], default=s.horizons.get(first).top_n if s.horizons.get(first).top_n in (5, 10, 20, 50) else 5, key="top")
 w1, w2 = st.columns([3, 1.4])
 with w1:
-    window = st.segmented_control("Time window", list(names), format_func=lambda k: names[k], default="very_short", key="win")
+    window = st.segmented_control("Holding period", list(names), format_func=lambda k: names[k], default=first, key="win")
 with w2:
     show = st.segmented_control("Show", ["Buy ideas", "Sell / avoid", "Both"], default="Buy ideas", key="show")
 show = show or "Buy ideas"
-window = window or "very_short"
+window = window or first
+status = (doc.get("horizon_status") or {}).get(window, "ok")
 sort = sort or "Highest probability"
 top = top or 5
 
@@ -81,14 +83,16 @@ key = (lambda x: (x["prob"], x["p50"])) if sort == "Highest probability" else (l
 if query:
     q = query.lower()
     items = sorted([x for x in all_s if q in x["name"].lower() or q in x["symbol"].lower()], key=key, reverse=True)
-    st.caption(f'{len(items)} result{"s" if len(items) != 1 else ""} for "{query}" across all time windows, including ones that did not make today\'s list')
+    st.caption(f'{len(items)} result{"s" if len(items) != 1 else ""} for "{query}" across all holding periods, including ones that did not make today\'s list')
 else:
     want = {"Buy ideas": {"Buy"}, "Sell / avoid": {"Sell"}, "Both": {"Buy", "Sell"}}[show]
     pool = [x for x in all_s if x["horizon"] == window and x["passes_filters"] and x["action"] in want]
     items = sorted(pool, key=key, reverse=True)[: int(top)]
     st.caption(f"Showing top {len(items)} of {len(pool)} suggestions that pass your filters, sorted by "
-               f"{'chance of being right' if sort == 'Highest probability' else 'middle expected return'}.")
-    if not pool:
+               f"{'chance of profit' if sort == 'Highest probability' else 'middle expected return'}.")
+    if status != "ok":
+        st.warning(f"No suggestions for {names[window]}: {status}")
+    elif not pool:
         st.info("Nothing passes your filters in this window today. That is a valid answer: no suggestion beats a weak one. "
                 "Search a stock to see its full score card anyway.")
 
@@ -114,6 +118,8 @@ def card(x: dict, rank: int | None) -> None:
          f'<div style="position:absolute;top:0;height:30px;width:2px;background:#888;left:{P(0):.1f}%"></div>'
          f'<div style="position:absolute;top:3px;height:24px;width:4px;border-radius:2px;background:{color};left:calc({P(x["p50"]):.1f}% - 2px)"></div></div>',
          f'<div class="cap"><span>Bad case {pct(x["p10"])}</span><span>Good case {pct(x["p90"])}</span></div>',
+         (f'<div class="meta">vs Nifty 50: {pct(x["vs_nifty_pct"])} expected (the Nifty typically moves {pct(x["nifty_typical_pct"])} {E(x["window_text"])})</div>'
+          if x.get("vs_nifty_pct") is not None else ""),
          f'<div class="meta">{x["model"]["coverage"] * 10:.0f} in 10 past outcomes fell inside the shaded range · after costs and tax</div>',
          '<div class="stats">', f'<div><b>{x["prob"] * 100:.0f}%</b><span>{E(x["prob_label"])}</span></div>']
     if x.get("entry_zone"):
@@ -145,21 +151,24 @@ for i, x in enumerate(items):
         card(x, None if query else i + 1)
 
 st.divider()
-st.subheader("How past suggestions in this window turned out")
+st.subheader(f"How past top picks for {names[window]} turned out")
 bt = (doc.get("backtests") or {}).get(window) or {}
 live = (doc.get("scorecard") or {}).get(window) or {}
 kp = []
 if bt.get("periods"):
-    kp += [(f'{bt["calls"]:,}', f'backtest calls {bt["first"][:4]}–{bt["last"][:4]}'),
-           (f'{bt["hit_rate"] * 100:.0f}%', "beat the Nifty 50"),
+    kp += [(f'{bt["calls"]:,}', f'past top picks {bt["first"][:4]}–{bt["last"][:4]}'),
+           (f'{bt["hit_rate"] * 100:.0f}%', "made a profit after costs and tax"),
+           (f'{(bt.get("beat_index_rate") or 0) * 100:.0f}%', "beat the Nifty 50"),
            (pct(bt["avg_return_pct"]), "average return after costs and tax"),
+           (pct(bt.get("avg_predicted_pct") or 0), "average the model had predicted"),
            (pct(bt["index_avg_pct"]), "Nifty 50 over the same windows"),
            (pct(bt.get("avg_loss_when_wrong_pct") or 0), "average result when wrong")]
 kp.append((f'{live.get("graded", 0)} of {live.get("calls", 0)}', "live suggestions graded so far"))
 if live.get("right_rate") is not None:
     kp.append((f'{live["right_rate"] * 100:.0f}%', "live calls that were right"))
 st.markdown("".join(f'<div class="kpi"><b>{E(a)}</b>{E(b)}</div>' for a, b in kp), unsafe_allow_html=True)
-st.caption("Backtest = walk-forward: each year was predicted by a model trained only on earlier years. "
+st.caption("Backtest = walk-forward: each year was predicted by a model trained only on earlier years, and its "
+           "chances were calibrated only on years before it. "
            "Live results count only suggestions made before their outcome was known.")
 
 with st.expander("Data health"):

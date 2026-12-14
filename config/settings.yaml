@@ -6,30 +6,46 @@ investor:
   country: IN               # where you live and pay tax (used for cost and tax maths)
   base_currency: INR
 
-# Three time windows. For each one the app lists the stocks with the best
-# expected return in that window, with a probability and a low-high range.
+# Seven time horizons, each with its own models. A trading day is a weekday the
+# market is open (about 21 a month, 252 a year). For each horizon the app shows
+# the expected total return after costs and tax, a low-high range, and the
+# chance of making a profit.
 horizons:
-  very_short:
-    label: "Very short (0 to 3 months)"
-    min_days: 0
-    max_days: 90
-    min_expected_return_pct: 5     # hide suggestions whose median expected return is below this
-    top_n: 5                       # how many suggestions to show by default (5, 10, 20 or 50 in the app)
-    review: daily
-  short_term:
-    label: "Short term (3 to 12 months)"
-    min_days: 91
-    max_days: 365
-    min_expected_return_pct: 10
+  1w:
+    label: "1 week"
+    trading_days: 5
+    min_expected_return_pct: 0.5   # hide Buy ideas whose middle expected return is below this
+    top_n: 5                       # how many to show by default (5, 10, 20 or 50 in the app)
+  2w:
+    label: "2 weeks"
+    trading_days: 10
+    min_expected_return_pct: 1
     top_n: 5
-    review: weekly
-  long_term:
-    label: "Long term (over 1 year)"
-    min_days: 366
-    max_days: null                 # no upper limit
-    min_expected_return_pct: 12    # per year
+  3w:
+    label: "3 weeks"
+    trading_days: 15
+    min_expected_return_pct: 1.5
     top_n: 5
-    review: monthly
+  1m:
+    label: "1 month"
+    trading_days: 21
+    min_expected_return_pct: 2
+    top_n: 5
+  3m:
+    label: "3 months"
+    trading_days: 63
+    min_expected_return_pct: 4
+    top_n: 5
+  6m:
+    label: "6 months"
+    trading_days: 126
+    min_expected_return_pct: 7
+    top_n: 5
+  1y:
+    label: "1 year"
+    trading_days: 252
+    min_expected_return_pct: 12
+    top_n: 5
 
 # How the list is ordered by default. You can switch it in the app.
 #   probability: highest chance the prediction comes true first
@@ -39,7 +55,7 @@ default_sort: probability
 # Quality bar a suggestion must pass before you see it.
 # Searching for a stock by name always shows its score card, even if it fails these.
 suggestion_filters:
-  min_probability: 0.55            # chance of beating the index; below this, not shown
+  min_probability: 0.55            # chance of making a profit (after costs and tax); below this, not shown
   min_avg_daily_value_cr: 5        # skip thinly traded stocks (rupees crore per day)
   stop_loss_atr_multiple: 2.0      # used to show a suggested exit level with each idea
   returns_after_costs_and_tax: true
